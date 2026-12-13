@@ -20,7 +20,12 @@ export default async function handler(req, res) {
 
     const cleanMessages = Array.isArray(messages)
       ? messages
-          .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+          .filter(
+            (m) =>
+              m &&
+              (m.role === 'user' || m.role === 'assistant') &&
+              typeof m.content === 'string'
+          )
           .slice(-12)
           .map((m) => ({ role: m.role, content: m.content.trim() }))
           .filter((m) => m.content.length > 0)
@@ -42,18 +47,21 @@ export default async function handler(req, res) {
       .filter(Boolean)
       .join(' ');
 
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
-        messages: [{ role: 'system', content: systemPrompt }, ...cleanMessages],
-        temperature: 0.4,
-      }),
-    });
+    const response = await fetch(
+      'https://api.groq.com/openai/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'llama-3.3-70b-versatile',
+          messages: [{ role: 'system', content: systemPrompt }, ...cleanMessages],
+          temperature: 0.4,
+        }),
+      }
+    );
 
     const data = await response.json().catch(() => ({}));
 
