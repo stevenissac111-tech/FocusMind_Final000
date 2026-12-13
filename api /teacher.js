@@ -1,46 +1,75 @@
-const sendTeacherMessage = async (e) => {
-  e.preventDefault();
-  const question = teacherInput.trim();
-  if (!question || teacherBusy) return;
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
 
-  const subject = teacherSubject || subjects[0] || 'General';
-  const userMessage = { role: 'user', content: question };
-  const next = [...teacherMessages, userMessage];
-
-  setTeacherMessages(next);
-  setTeacherInput('');
-  setTeacherBusy(true);
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    return res.status(500).json({ error: 'Missing GROQ_API_KEY on server' });
+  }
 
   try {
-    const gradeText = [data.profile?.stage, data.profile?.grade].filter(Boolean).join(' ');
-    const response = await fetch('/api/teacher', {
+    const {
+      messages = [],
+      subject = 'General',
+      mode = 'Explain a lesson',
+      language = 'English',
+      grade = '',
+      level = '',
+    } = req.body || {};
+
+    const cleanMessages = Array.isArray(messages)
+      ? messages
+          .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+          .slice(-12)
+          .map((m) => ({ role: m.role, content: m.content.trim() }))
+          .filter((m) => m.content.length > 0)
+      : [];
+
+    if (cleanMessages.length === 0) {
+      return res.status(400).json({ error: 'No message provided' });
+    }
+
+    const systemPrompt = [
+      'You are FocusMind AI Teacher, a clear, supportive, and accurate study assistant.',
+      `Subject: ${subject}.`,
+      mode ? `Mode: ${mode}.` : '',
+      grade ? `Student stage/grade: ${grade}.` : '',
+      level ? `Student level: ${level}.` : '',
+      `Reply in ${language} unless the student explicitly asks for another language.`,
+      'Keep explanations structured, concise, and easy to follow.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
       body: JSON.stringify({
-        messages: next.slice(-12),
-        subject,
-        mode: teacherMode,
-        language: ar ? 'Arabic' : 'English',
-        grade: gradeText,
-        level: data.profile?.level || '',
+        model: 'llama-3.3-70b-versatile',
+        messages: [{ role: 'system', content: systemPrompt }, ...cleanMessages],
+        temperature: 0.4,
       }),
     });
 
-    const payload = await response.json().catch(() => ({}));
+    const data = await response.json().catch(() => ({}));
+
     if (!response.ok) {
-      throw new Error(payload.error || 'Request failed');
+      return res.status(response.status).json({
+        error: data?.error?.message || 'Groq request failed',
+      });
     }
 
-    setTeacherMessages((v) => [...v, { role: 'assistant', content: payload.answer }]);
+    const answer = data?.choices?.[0]?.message?.content?.trim();
+    if (!answer) {
+      return res.status(500).json({ error: 'Empty response from AI provider' });
+    }
+
+    return res.status(200).json({ answer });
   } catch (err) {
-    setTeacherMessages((v) => [
-      ...v,
-      {
-        role: 'assistant',
-        content: t('teacherError') + (err?.message ? `\n(${err.message})` : ''),
-      },
-    ]);
-  } finally {
-    setTeacherBusy(false);
+    return res.status(500).json({ error: err?.message || 'Server error' });
   }
-};
+}
